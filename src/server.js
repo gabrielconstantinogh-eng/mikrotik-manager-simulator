@@ -6,7 +6,7 @@ function equal(a,b){const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.len
 function createSimulator({fleet,tls,password,adminToken,host='127.0.0.1',basePort=18443}) {
     if(!password||!adminToken||password===adminToken)throw new Error('Separate nonempty lab secrets required');
     basePort=integer(basePort,1024,65435,'basePort');
-    if(!['127.0.0.1'].includes(host))throw new Error('Simulator binds only loopback; use SSH tunnel if remote');
+    if(!['127.0.0.1','10.10.0.2'].includes(host))throw new Error('Invalid isolated lab bind address');
     const servers=[],sockets=new Set();
     const stats={requests:0,active:0,peakActive:0,byEndpoint:{},statuses:{}};
     const basic='Basic '+Buffer.from('sim-monitor:'+password).toString('base64');
@@ -65,7 +65,7 @@ async function readBody(req){
 async function main(){
     const e=process.env;
     const fleet=makeFleet({count:e.SIM_COUNT??10,wans:e.SIM_WANS??2,peers:e.SIM_PEERS??5,latencyMs:e.SIM_LATENCY_MS??80,pingMs:e.SIM_PING_MS??750});
-    const app=createSimulator({fleet,tls:{key:fs.readFileSync(e.SIM_TLS_KEY),cert:fs.readFileSync(e.SIM_TLS_CERT)},password:e.SIM_PASSWORD,adminToken:e.SIM_ADMIN_TOKEN,basePort:e.SIM_BASE_PORT??18443});
+    const app=createSimulator({fleet,tls:{key:fs.readFileSync(e.SIM_TLS_KEY),cert:fs.readFileSync(e.SIM_TLS_CERT)},password:e.SIM_PASSWORD,adminToken:e.SIM_ADMIN_TOKEN,host:e.SIM_HOST??'127.0.0.1',basePort:e.SIM_BASE_PORT??18443});
     await app.start();console.log('Simulator ready on loopback: '+fleet.count+' devices');
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.stop().then(()=>process.exit(0)));
 }
