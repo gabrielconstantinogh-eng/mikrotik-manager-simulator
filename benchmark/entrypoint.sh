@@ -33,6 +33,15 @@ runuser -u postgres -- "$PG_BIN/createdb" -h /lab/socket sim_benchmark
 for migration in /opt/api/migrations/*.sql; do
   runuser -u postgres -- "$PG_BIN/psql" -h /lab/socket -d sim_benchmark -X -v ON_ERROR_STOP=1 -q -f "$migration"
 done
+if [[ ${BENCH_MODE:-benchmark} == integration ]]; then
+  # Dedicated, network-isolated cluster created above. No production URL.
+  export MONITORING_TEST_DATABASE_URL='postgresql://postgres@localhost/sim_benchmark?host=%2Flab%2Fsocket'
+  runuser -u node -- node --test --test-concurrency=1 \
+    /opt/simulator/benchmark/lock-integration.test.js \
+    /opt/api/tests/monitoring/storage/storageOptimization.test.js
+  exit 0
+fi
+test "${BENCH_MODE:-benchmark}" = benchmark
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=simulator-lab -addext 'subjectAltName=IP:10.10.0.2,IP:127.0.0.1' -keyout "$SIM_TLS_KEY" -out "$SIM_TLS_CERT" 2>/dev/null
 chmod 644 "$SIM_TLS_CERT"
 chown node:node "$SIM_TLS_KEY"
