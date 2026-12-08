@@ -9,7 +9,10 @@ const apiRevision=fs.readFileSync(__dirname+'/api-revision.txt','utf8').trim();
 if(process.env.DB_NAME!=='sim_benchmark'||process.env.DB_HOST!=='/lab/socket'||process.env.SIM_HOST!=='10.10.0.2')throw Error('Disposable lab environment required');
 const pool=require(api+'config/database');
 const Scheduler=require(api+'modules/monitoring/engine/monitoringScheduler');
-const {acquireMonitoringLock}=require(api+'modules/monitoring/engine/monitoringLockService');
+const {acquireMonitoringLock,getLockStats}=require(api+'modules/monitoring/engine/monitoringLockService');
+const poolEvents={connect:0,remove:0};
+pool.on('connect',()=>poolEvents.connect++);
+pool.on('remove',()=>poolEvents.remove++);
 const {saveSettings}=require(api+'modules/monitoring/configuration/monitoringRepository');
 const {createMonitoringReadService}=require(api+'modules/monitoring/read/monitoringReadService');
 const {createMonitoringReadRepository}=require(api+'modules/monitoring/read/monitoringReadRepository');
@@ -39,7 +42,7 @@ async function sample(){
   const {rows:coverage}=await pool.query("SELECT metric_type,count(DISTINCT equipment_id)::int AS equipment_coverage FROM monitoring_metrics GROUP BY metric_type ORDER BY metric_type");
   const effective=(await createMonitoringReadService(createMonitoringReadRepository(pool)).getOverview({limit:100,offset:0})).summary;
   let cgroup={};for(const key of ['cpu.stat','memory.current','memory.peak','memory.events']){try{cgroup[key]=fs.readFileSync('/sys/fs/cgroup/'+key,'utf8').trim();}catch{}}
-  log('sample',{phase:scheduler.running?'running':'stopped',db,effective,gaps,coverage,pool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},engine:{inFlight:scheduler.inFlight.size,rss:process.memoryUsage().rss,eventLoopP95Ms:eventLoop.percentile(95)/1e6,collectionErrors},read:{count:readTimes.length,errors:readErrors,p95Ms:pct(readTimes,.95)},sim:await control('/stats'),cgroup});
+  log('sample',{phase:scheduler.running?'running':'stopped',db,effective,gaps,coverage,pool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount,...poolEvents},locks:getLockStats?.()??null,engine:{inFlight:scheduler.inFlight.size,rss:process.memoryUsage().rss,eventLoopP95Ms:eventLoop.percentile(95)/1e6,collectionErrors},read:{count:readTimes.length,errors:readErrors,p95Ms:pct(readTimes,.95)},sim:await control('/stats'),cgroup});
 }
 async function readLoop(service){
   while(!stop){const t=performance.now();try{await service.getOverview({limit:100,offset:0});readTimes.push(performance.now()-t);}catch{readErrors++;}await sleep(5000);}
@@ -53,7 +56,7 @@ async function main(){
   const signals=['SIGTERM','SIGINT'];for(const sig of signals)process.once(sig,()=>{stop=true;});
   let mixed=false;
   try{
-    log('start',{n,wans,clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
+    log('start',{n,wans,clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,lockReuse:process.env.MONITORING_REUSE_LOCK_CONNECTIONS==='1',simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
     while(!stop && performance.now()-started<duration*1000){
       await sleep(10000);
       if(scenario==='mixed'&&!mixed&&performance.now()-started>=30000){mixed=true;
