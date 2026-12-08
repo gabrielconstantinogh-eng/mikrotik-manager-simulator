@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const {control}=require('./control');
 const {integer}=require('../src/devices');
 const api='/opt/api/src/';
+const apiRevision=fs.readFileSync(__dirname+'/api-revision.txt','utf8').trim();
 if(process.env.DB_NAME!=='sim_benchmark'||process.env.DB_HOST!=='/lab/socket'||process.env.SIM_HOST!=='10.10.0.2')throw Error('Disposable lab environment required');
 const pool=require(api+'config/database');
 const Scheduler=require(api+'modules/monitoring/engine/monitoringScheduler');
@@ -36,8 +37,9 @@ async function sample(){
   const {rows:[db]}=await pool.query("SELECT pg_database_size(current_database())::bigint AS bytes, pg_total_relation_size('monitoring_metrics')::bigint AS metric_bytes, (SELECT count(*) FROM monitoring_metrics) AS metrics, (SELECT count(*) FROM monitoring_settings WHERE status='online') AS online, (SELECT count(*) FROM monitoring_settings WHERE last_check_at IS NULL) AS unchecked, (SELECT max(extract(epoch FROM now()-last_check_at)) FROM monitoring_settings) AS max_status_age_s, (SELECT count(*) FROM monitoring_wireguard_peers) AS peers, (SELECT count(*) FROM monitoring_events WHERE resolved_at IS NULL) AS open_events");
   const {rows:gaps}=await pool.query("WITH samples AS (SELECT equipment_id,interface_id,peer_id,metric_type,collected_at,extract(epoch FROM collected_at-lag(collected_at) OVER(PARTITION BY equipment_id,interface_id,peer_id,metric_type ORDER BY collected_at,id)) AS gap FROM monitoring_metrics WHERE metric_type IN ('cpu_load','probe_packets_sent','wireguard_handshake_age')) SELECT metric_type,count(gap)::int AS intervals,round(percentile_cont(0.95) WITHIN GROUP(ORDER BY gap)::numeric,2) AS p95_s,round(max(gap)::numeric,2) AS max_s FROM samples GROUP BY metric_type ORDER BY metric_type");
   const {rows:coverage}=await pool.query("SELECT metric_type,count(DISTINCT equipment_id)::int AS equipment_coverage FROM monitoring_metrics GROUP BY metric_type ORDER BY metric_type");
+  const effective=(await createMonitoringReadService(createMonitoringReadRepository(pool)).getOverview({limit:100,offset:0})).summary;
   let cgroup={};for(const key of ['cpu.stat','memory.current','memory.peak','memory.events']){try{cgroup[key]=fs.readFileSync('/sys/fs/cgroup/'+key,'utf8').trim();}catch{}}
-  log('sample',{db,gaps,coverage,pool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},engine:{inFlight:scheduler.inFlight.size,rss:process.memoryUsage().rss,eventLoopP95Ms:eventLoop.percentile(95)/1e6,collectionErrors},read:{count:readTimes.length,errors:readErrors,p95Ms:pct(readTimes,.95)},sim:await control('/stats'),cgroup});
+  log('sample',{phase:scheduler.running?'running':'stopped',db,effective,gaps,coverage,pool:{total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount},engine:{inFlight:scheduler.inFlight.size,rss:process.memoryUsage().rss,eventLoopP95Ms:eventLoop.percentile(95)/1e6,collectionErrors},read:{count:readTimes.length,errors:readErrors,p95Ms:pct(readTimes,.95)},sim:await control('/stats'),cgroup});
 }
 async function readLoop(service){
   while(!stop){const t=performance.now();try{await service.getOverview({limit:100,offset:0});readTimes.push(performance.now()-t);}catch{readErrors++;}await sleep(5000);}
@@ -51,7 +53,7 @@ async function main(){
   const signals=['SIGTERM','SIGINT'];for(const sig of signals)process.once(sig,()=>{stop=true;});
   let mixed=false;
   try{
-    log('start',{n,wans,clients,duration,scenario,apiRevision:'2d6cbb5',node:process.version});
+    log('start',{n,wans,clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
     while(!stop && performance.now()-started<duration*1000){
       await sleep(10000);
       if(scenario==='mixed'&&!mixed&&performance.now()-started>=30000){mixed=true;

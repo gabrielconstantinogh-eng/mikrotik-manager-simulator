@@ -13,9 +13,15 @@ export EQUIPMENT_ENCRYPTION_KEY=$(openssl rand -base64 32)
 export DB_HOST=/lab/socket DB_PORT=5432 DB_NAME=sim_benchmark DB_USER=postgres DB_PASSWORD=
 export SIM_TLS_KEY=/lab/server.key SIM_TLS_CERT=/lab/server.crt
 install -d -o postgres -g postgres -m 700 /lab/pg /lab/socket
+# Reserve extra server slots only when the experimental pool is enlarged.
+# Keep the original server limit for baseline runs.
+pool_max=${DB_POOL_MAX:-10}
+[[ "$pool_max" =~ ^([1-3][0-9]|40)$ ]] || { echo "Invalid DB_POOL_MAX" >&2; exit 1; }
+pg_max=30
+if (( pool_max + 8 > pg_max )); then pg_max=$((pool_max + 8)); fi
 PG_BIN=$(dirname "$(find /usr/lib/postgresql -name initdb -type f | head -1)")
 runuser -u postgres -- "$PG_BIN/initdb" -D /lab/pg --auth=trust >/dev/null
-runuser -u postgres -- "$PG_BIN/pg_ctl" -D /lab/pg -l /lab/pg/postgres.log -o "-h '' -k /lab/socket -p 5432 -c shared_buffers=64MB -c max_connections=30" -w start >/dev/null
+runuser -u postgres -- "$PG_BIN/pg_ctl" -D /lab/pg -l /lab/pg/postgres.log -o "-h '' -k /lab/socket -p 5432 -c shared_buffers=64MB -c max_connections=$pg_max" -w start >/dev/null
 cleanup() {
   if [[ -n ${sim_pid:-} ]]; then kill "$sim_pid" 2>/dev/null || true; wait "$sim_pid" 2>/dev/null || true; fi
   runuser -u postgres -- "$PG_BIN/pg_ctl" -D /lab/pg -m fast -w stop >/dev/null || true

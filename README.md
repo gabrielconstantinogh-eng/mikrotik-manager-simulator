@@ -36,3 +36,42 @@ Em host dedicado, repetir com SIM_COUNT=25,50,100, ajustando limites e duração
 A saída JSON registra amostras a cada 10 s, cobertura por métrica, intervalos p95/máximos entre coletas, métricas persistidas, status, peers, tamanho do banco, ocupação do pool, atraso do event loop, tempos de leitura, erros e estatísticas cgroup. A primeira passagem não gera taxas sem contador anterior. Não considerar aprovado apenas por cadastrar 100 equipamentos: verificar cobertura, cadências e atrasos. A coleta de WAN continua respeitando pathVerified=false da API: o simulador não comprova isolamento físico de caminhos.
 
 A suíte e o benchmark devem ser executados antes de considerar a implementação homologada. Ainda não mede retenção de dados com mais de 2 dias, HTTP da API, TLS por VPN real, throughput de disco de longo prazo nem latência visual do Electron. Não declarar capacidade comercial a partir de um smoke test.
+
+## Comparação experimental de throughput
+
+A imagem de referência 0.1 pode permanecer intacta. Para a revisão
+experimental 058663b0f0015d4fb6cfd8e9a02400c32b452184 da API, buscar
+a branch remota sem trocar a branch do serviço operacional e construir
+uma imagem separada:
+
+```sh
+git -C /opt/mikrotik-manager/api fetch origin feature/monitoring-throughput
+bash benchmark/build.sh /opt/mikrotik-manager/api 058663b0f0015d4fb6cfd8e9a02400c32b452184 mikrotik-simulator-lab:throughput-v1
+```
+
+O build registra o SHA real da API no container. A configuração
+experimental aumenta o pool para 32, e o PostgreSQL descartável
+reserva 40 conexões. A configuração anterior continua com 30
+conexões de servidor. Nenhum arquivo .env operacional é usado.
+
+Primeiro executar a suíte da API na imagem, sem rede e sem montar
+diretórios do host (o entrypoint de benchmark é substituído):
+
+```sh
+docker run --rm --network none --cpus=0.5 --memory=768m --memory-swap=768m --pids-limit=128 --entrypoint node -w /opt/api mikrotik-simulator-lab:throughput-v1 --test
+```
+
+Depois, somente se não houver falhas, executar 100 dispositivos, duas
+WANs, cinco peers, 300 s, três leitores, 80 ms REST, 750 ms adicionais
+por ping, com MONITORING_WORKERS=12, MONITORING_TICK_MS=250,
+MONITORING_START_CADENCE=1, MONITORING_PARALLEL_PING=1, DB_POOL_MAX=32.
+Manter os mesmos limites de CPU/RAM/PIDs do baseline e --network none,
+--cap-add NET_ADMIN. Não aplicar as variáveis na API operacional.
+
+A amostra agora inclui o resumo de estados efetivos do serviço de
+leitura (effective) e phase (running/stopped). A consulta extra a cada
+10 s introduz pequeno custo adicional em relação ao baseline.
+O estado online persistido não garante atualidade. Compare amostras
+running; a amostra stopped inclui o encerramento. Não considerar
+homologado antes da execução dos testes e do benchmark. Nenhuma
+alteração na API operacional é necessária.
