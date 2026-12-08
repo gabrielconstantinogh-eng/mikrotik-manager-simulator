@@ -41,6 +41,10 @@ if [[ ${BENCH_MODE:-benchmark} == integration ]]; then
     /opt/api/tests/monitoring/storage/storageOptimization.test.js
   exit 0
 fi
+if [[ ${BENCH_MODE:-benchmark} == retention ]]; then
+  runuser -u node -- node /opt/simulator/benchmark/retention.js
+  exit 0
+fi
 test "${BENCH_MODE:-benchmark}" = benchmark
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=simulator-lab -addext 'subjectAltName=IP:10.10.0.2,IP:127.0.0.1' -keyout "$SIM_TLS_KEY" -out "$SIM_TLS_CERT" 2>/dev/null
 chmod 644 "$SIM_TLS_CERT"
