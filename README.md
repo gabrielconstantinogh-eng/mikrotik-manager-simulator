@@ -75,3 +75,17 @@ O estado online persistido não garante atualidade. Compare amostras
 running; a amostra stopped inclui o encerramento. Não considerar
 homologado antes da execução dos testes e do benchmark. Nenhuma
 alteração na API operacional é necessária.
+
+
+## Perfil de filiais
+
+SIM_LANS (0–8, padrão 0) acrescenta portas Ethernet LAN físicas.
+SIM_VLANS (0–8, padrão 0) acrescenta interfaces VLAN nos dispositivos
+cujo ID é divisível por SIM_VLAN_EVERY (1–100, padrão 3).
+Preserva os IDs das WANs, bridge e WireGuard. Inclui endereços
+sintéticos LAN/VLAN, sem simular switching, bridge ports, VLAN tags
+ou tráfego real. Para referência da empresa: 100 dispositivos,
+3 WANs, 1 peer, 2 LANs, 2 VLANs a cada 3 dispositivos,
+135 ms REST; 766 interfaces no inventário esperado.
+Não representa levantamento real da frota. A configuração antiga
+continua intacta quando as novas variáveis não são definidas.

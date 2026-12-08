@@ -17,7 +17,7 @@ function createSimulator({fleet,tls,password,adminToken,host='127.0.0.1',basePor
             const url=new URL(req.url,'https://localhost');
             if(id===0){
                 if(!equal(req.headers.authorization,'Bearer '+adminToken))return finish(401,{error:'unauthorized'});
-                if(req.method==='GET'&&url.pathname==='/stats')return finish(200,{...stats,count:fleet.count,wans:fleet.wans,peers:fleet.peers});
+                if(req.method==='GET'&&url.pathname==='/stats')return finish(200,{...stats,count:fleet.count,wans:fleet.wans,peers:fleet.peers,lans:fleet.lans,vlans:fleet.vlans,vlanEvery:fleet.vlanEvery});
                 if(req.method==='POST'&&url.pathname==='/scenario'){
                     try{const data=await readBody(req);return finish(200,fleet.change(data.id,data.mode,data.seconds,data.loss));}catch{return finish(400,{error:'invalid scenario'});}
                 }
@@ -64,7 +64,7 @@ async function readBody(req){
 }
 async function main(){
     const e=process.env;
-    const fleet=makeFleet({count:e.SIM_COUNT??10,wans:e.SIM_WANS??2,peers:e.SIM_PEERS??5,latencyMs:e.SIM_LATENCY_MS??80,pingMs:e.SIM_PING_MS??750});
+    const fleet=makeFleet({count:e.SIM_COUNT??10,wans:e.SIM_WANS??2,peers:e.SIM_PEERS??5,lans:e.SIM_LANS??0,vlans:e.SIM_VLANS??0,vlanEvery:e.SIM_VLAN_EVERY??3,latencyMs:e.SIM_LATENCY_MS??80,pingMs:e.SIM_PING_MS??750});
     const app=createSimulator({fleet,tls:{key:fs.readFileSync(e.SIM_TLS_KEY),cert:fs.readFileSync(e.SIM_TLS_CERT)},password:e.SIM_PASSWORD,adminToken:e.SIM_ADMIN_TOKEN,host:e.SIM_HOST??'127.0.0.1',basePort:e.SIM_BASE_PORT??18443});
     await app.start();console.log('Simulator ready on loopback: '+fleet.count+' devices');
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.stop().then(()=>process.exit(0)));

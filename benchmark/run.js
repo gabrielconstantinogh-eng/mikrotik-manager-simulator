@@ -56,7 +56,7 @@ async function main(){
   const signals=['SIGTERM','SIGINT'];for(const sig of signals)process.once(sig,()=>{stop=true;});
   let mixed=false;
   try{
-    log('start',{n,wans,clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,lockReuse:process.env.MONITORING_REUSE_LOCK_CONNECTIONS==='1',simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
+    log('start',{n,wans,peers:Number(process.env.SIM_PEERS??5),lans:Number(process.env.SIM_LANS??0),vlans:Number(process.env.SIM_VLANS??0),vlanEvery:Number(process.env.SIM_VLAN_EVERY??3),clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,lockReuse:process.env.MONITORING_REUSE_LOCK_CONNECTIONS==='1',simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
     while(!stop && performance.now()-started<duration*1000){
       await sleep(10000);
       if(scenario==='mixed'&&!mixed&&performance.now()-started>=30000){mixed=true;
