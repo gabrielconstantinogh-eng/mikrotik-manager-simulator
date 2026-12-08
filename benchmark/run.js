@@ -21,9 +21,23 @@ const duration=integer(process.env.BENCH_SECONDS??180,60,1800,'duration');
 const clients=integer(process.env.BENCH_CLIENTS??3,0,10,'clients');
 const scenario=process.env.BENCH_SCENARIO??'healthy';
 if(!['healthy','mixed'].includes(scenario))throw Error('Invalid scenario');
+if(scenario==='mixed'&&(n<4||duration<300))throw Error('Mixed scenario requires at least 4 devices and 300 seconds');
 const eventLoop=monitorEventLoopDelay({resolution:20});
 let scheduler,lock,stop=false,readTimes=[],readErrors=0,collectionErrors=0;
 const log=(kind,value)=>console.log(JSON.stringify({kind,time:new Date().toISOString(),...value}));
+const faultTargets=[{id:1,mode:'reboot',seconds:90},{id:2,mode:'timeout',seconds:90},{id:3,mode:'degraded',seconds:90,loss:67},{id:4,mode:'auth_error',seconds:90}];
+const faultHistory=[],faultInjection=[];
+let previousFaultState='';
+async function observeFaults(){
+  const {rows:states}=await pool.query("SELECT e.name,s.status,s.last_check_at,s.last_success_at FROM monitoring_settings s JOIN equipments e ON e.id=s.equipment_id WHERE e.name IN ('SIM-001','SIM-002','SIM-003','SIM-004') ORDER BY e.name");
+  const {rows:events}=await pool.query("SELECT e.name,v.interface_id,v.event_type,v.started_at,v.resolved_at FROM monitoring_events v JOIN equipments e ON e.id=v.equipment_id ORDER BY v.started_at,v.id");
+  const state=JSON.stringify({states:states.map(x=>[x.name,x.status]),events:events.map(x=>[x.name,x.interface_id,x.event_type,x.started_at,x.resolved_at])});
+  if(state!==previousFaultState){
+    previousFaultState=state;
+    faultHistory.push({time:new Date().toISOString(),states,events});
+  }
+  return {states,events};
+}
 const pct=(a,p)=>a.length?[...a].sort((a,b)=>a-b)[Math.min(a.length-1,Math.ceil(a.length*p)-1)]:null;
 async function seed(){
   const {rows}=await pool.query('SELECT count(*)::int AS n FROM equipments');
@@ -59,14 +73,21 @@ async function main(){
     log('start',{n,wans,peers:Number(process.env.SIM_PEERS??5),lans:Number(process.env.SIM_LANS??0),vlans:Number(process.env.SIM_VLANS??0),vlanEvery:Number(process.env.SIM_VLAN_EVERY??3),clients,duration,scenario,apiRevision,node:process.version,engineConfig:scheduler.config??{workers:3,tickMs:2000,startCadence:false,pingParallel:false},poolMax:pool.options.max,lockReuse:process.env.MONITORING_REUSE_LOCK_CONNECTIONS==='1',simLatencyMs:Number(process.env.SIM_LATENCY_MS??80),simPingMs:Number(process.env.SIM_PING_MS??750)});
     while(!stop && performance.now()-started<duration*1000){
       await sleep(10000);
-      if(scenario==='mixed'&&!mixed&&performance.now()-started>=30000){mixed=true;
-        await control('/scenario',{id:1,mode:'reboot',seconds:20});
-        if(n>=2)await control('/scenario',{id:2,mode:'timeout',seconds:30});
-        if(n>=3)await control('/scenario',{id:3,mode:'degraded',seconds:30,loss:67});
-        if(n>=4)await control('/scenario',{id:4,mode:'auth_error',seconds:20});
+      if(scenario==='mixed'&&!mixed&&performance.now()-started>=90000){
+        const overview=await service.getOverview({limit:100,offset:0});
+        if(overview.summary.online===n){
+          await observeFaults();
+          mixed=true;
+          for(const target of faultTargets){
+            const result=await control('/scenario',target);
+            faultInjection.push({...target,requestedAt:new Date().toISOString(),result});
+          }
+          log('fault_injected',{targets:faultInjection});
+        }else if(performance.now()-started>=120000)throw Error('Mixed scenario warmup did not reach all online');
       }
       await sample();
+      if(scenario==='mixed'&&mixed)await observeFaults();
     }
-  }finally{stop=true;await scheduler.stop();await Promise.allSettled(readers);await sample();eventLoop.disable();log('end',{elapsedSeconds:(performance.now()-started)/1000,readErrors,collectionErrors});}
+  }finally{stop=true;await scheduler.stop();await Promise.allSettled(readers);await sample();if(scenario==='mixed'&&mixed){const final=await observeFaults();log('fault_summary',{injections:faultInjection,history:faultHistory,final});}eventLoop.disable();log('end',{elapsedSeconds:(performance.now()-started)/1000,readErrors,collectionErrors});}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(scheduler?.running)await scheduler.stop();if(lock)await lock.release();await pool.end();});
